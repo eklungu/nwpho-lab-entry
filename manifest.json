@@ -22,5 +22,5 @@
     }
   ],
   "id": "/nwpho-lab-entry/",
-  "related_applications": [{"platform": "webapp", "url": "https://eklungu.github.io/nwpho-lab-entry/manifest.json"}]
+  "related_applications": [{"platform": "webapp", "url": "https://eklungu.github.io/nwpho-lab-entry/manifest.json", "id": "https://eklungu.github.io/nwpho-lab-entry/"}]
 }

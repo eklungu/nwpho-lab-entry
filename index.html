@@ -36,10 +36,25 @@ window.OFFLINE_APP=true;
   }}); }
   window.google={script:{run:mk(null,null)}};
   if('serviceWorker' in navigator) window.addEventListener('load',function(){ navigator.serviceWorker.register('sw.js').catch(function(){}); });
-  /* installing: the button uses the browser's own install window when there is one, otherwise it shows the steps for this device */
-  var prompt=null, isDone=false;
+  /* installing: the button uses the browser's own install window when there is one, otherwise it shows the steps for this device.
+     It shows only while the app is not installed on this device. How we know:
+     - opened as the app itself: installed;
+     - the browser offers to install (beforeinstallprompt) and does not list it below: not installed, or removed since;
+     - getInstalledRelatedApps (Chrome on Android; Chrome and Edge 140+ on computers) lists it: installed;
+     - other browsers cannot tell, so the person can say "I already have it" and this browser remembers. */
+  var KEY='lab_app_installed', prompt=null, isDone=false, listed=false, ready=false, canTell=!!navigator.getInstalledRelatedApps;
   function el(id){ return document.getElementById(id); }
+  function mark(v){ isDone=v; try{ if(v) localStorage.setItem(KEY,'1'); else localStorage.removeItem(KEY); }catch(e){} }
   function installed(){ return (window.matchMedia&&matchMedia('(display-mode: standalone)').matches)||navigator.standalone===true; }
+  try{ isDone=localStorage.getItem(KEY)==='1'; }catch(e){}
+  function detect(){
+    if(installed()){ mark(true); ready=true; draw(); return; }
+    if(!canTell){ if(prompt) mark(false); ready=true; draw(); return; }
+    navigator.getInstalledRelatedApps().then(function(l){
+      var v=/Chrome.([0-9]+)/.exec(navigator.userAgent), sure=v&&+v[1]>=140&&!/Android/.test(navigator.userAgent);
+      listed=l.length>0; if(listed) mark(true); else if(sure||prompt) mark(false);
+    }).catch(function(){}).then(function(){ ready=true; draw(); });
+  }
   function steps(){
     var u=navigator.userAgent, ios=/iPhone|iPad|iPod/.test(u)||(/Macintosh/.test(u)&&navigator.maxTouchPoints>1);
     var l=ios?['Open this page in <b>Safari</b>.','Tap the <b>Share</b> button (a square with an arrow).','Choose <b>Add to Home Screen</b>, then <b>Add</b>.']
@@ -47,26 +62,35 @@ window.OFFLINE_APP=true;
       :['Open this page in <b>Chrome</b> or <b>Edge</b>.','Click the <b>install icon</b> at the right end of the address bar, or open the <b>three dots</b> menu.','Choose <b>Install</b>. In Chrome it can be under <b>Cast, save and share</b>.'];
     return '<ol><li>'+l.join('</li><li>')+'</li></ol>';
   }
+  function show(id,on){ el(id).style.display=on?'':'none'; }
   function draw(){
     if(!el('instBox')) return;
-    if(installed()){ el('instBox').style.display='none'; el('instTop').style.display='none'; el('login').classList.remove('instfirst'); return; }
-    el('instBtn').style.display=el('instTop').style.display=isDone?'none':'';
-    if(isDone){ el('instHead').textContent='The app is installed'; el('instSteps').innerHTML=''; el('instText').innerHTML='Open <b>LAB Entry</b> (blue icon with a flask) from your home screen or apps list. You can close this page.'; }
+    var first=el('login').classList.contains('instfirst'), offer=ready&&!isDone&&!installed();
+    if(installed()){ first=false; el('login').classList.remove('instfirst'); }
+    show('instTop',offer); show('instBtn',offer);
+    /* installed: the install page says so; the normal page shows nothing about installing */
+    show('instBox',offer||(first&&ready));
+    show('instHave',offer&&!canTell); show('instAgain',isDone&&first&&!listed);
+    el('instHead').textContent=isDone?'The app is installed on this device':'Install the app on this device';
+    el('instText').innerHTML=isDone?'Open <b style="display:inline;font-size:inherit">LAB Entry</b> (blue icon with a flask) from your home screen or apps list. You can close this page.':'It opens from the home screen and takes reports with no network.';
+    if(isDone) el('instSteps').innerHTML='';
   }
   function install(e){
     if(e) e.preventDefault();
     if(!prompt){ el('login').classList.contains('hidden')||el('instBox').scrollIntoView({block:'center'}); el('instSteps').innerHTML=steps(); if(el('login').classList.contains('hidden')) window.open('?install=1','_blank'); return; }
-    var p=prompt; prompt=null; p.prompt(); p.userChoice.then(function(c){ if(c&&c.outcome==='accepted') isDone=true; draw(); });
+    var p=prompt; prompt=null; p.prompt(); p.userChoice.then(function(c){ if(c&&c.outcome==='accepted') mark(true); draw(); });
   }
-  window.addEventListener('beforeinstallprompt',function(e){ e.preventDefault(); prompt=e; if(el('instSteps')) el('instSteps').innerHTML=''; draw(); });
-  window.addEventListener('appinstalled',function(){ prompt=null; isDone=true; draw(); });
+  window.addEventListener('beforeinstallprompt',function(e){ e.preventDefault(); prompt=e; if(el('instSteps')) el('instSteps').innerHTML=''; detect(); });
+  window.addEventListener('appinstalled',function(){ prompt=null; mark(true); draw(); });
+  document.addEventListener('visibilitychange',function(){ if(!document.hidden) detect(); });
   window.addEventListener('DOMContentLoaded',function(){
     el('instBtn').onclick=install; el('instTop').onclick=install;
     /* from the "Install app" icon on the web form: show only the install step first */
     if(/[?&]install=1/.test(location.search)) el('login').classList.add('instfirst');
-    el('instSkip').onclick=function(){ el('login').classList.remove('instfirst'); el('code').focus(); };
-    draw();
-    if(navigator.getInstalledRelatedApps) navigator.getInstalledRelatedApps().then(function(l){ if(l.length){ isDone=true; draw(); } }).catch(function(){});
+    el('instSkip').onclick=function(){ el('login').classList.remove('instfirst'); draw(); el('code').focus(); };
+    el('instHave').onclick=function(){ mark(true); draw(); };
+    el('instAgain').onclick=function(){ mark(false); draw(); el('instSteps').innerHTML=prompt?'':steps(); };
+    draw(); detect();
   });
 })();
 </script>
@@ -234,7 +258,7 @@ window.OFFLINE_APP=true;
 
 <!-- LOGIN -->
 <div id="login" class="card">
-  <div class="instbox" id="instBox"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M12 6v8M8.8 11l3.2 3.2 3.2-3.2M10.5 18.5h3"/></svg><div role="status"><b id="instHead">Install the app on this device</b><span id="instText">It opens from the home screen and takes reports with no network.</span><button type="button" id="instBtn">Install app</button><div id="instSteps"></div></div></div>
+  <div class="instbox" id="instBox"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M12 6v8M8.8 11l3.2 3.2 3.2-3.2M10.5 18.5h3"/></svg><div role="status"><b id="instHead">Install the app on this device</b><span id="instText">It opens from the home screen and takes reports with no network.</span><button type="button" id="instBtn">Install app</button><div id="instSteps"></div><button type="button" class="ghost" id="instHave" style="padding:7px 12px;font-size:13px">I already have the app</button><button type="button" class="ghost" id="instAgain" style="padding:7px 12px;font-size:13px">App removed? Show the install step</button></div></div>
   <button type="button" class="ghost" id="instSkip">Use it in the browser instead</button>
   <h2>Enter passcode</h2>
   <p>Use the passcode given to your district by the Provincial Health Office.</p>
